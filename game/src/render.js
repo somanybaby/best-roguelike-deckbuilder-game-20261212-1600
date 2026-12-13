@@ -317,8 +317,8 @@ export class Renderer {
       if (m.kind === 'attack') { const v = (m.value + e.strength) * (e.weak > 0 ? 0.75 : 1); label = `${Math.floor(v)}${m.hits ? `×${m.hits}` : ''}`; icon = '⚔'; }
       else if (m.kind === 'block') { label = `${m.value}`; icon = '🛡'; }
       else if (m.kind === 'buff') { label = `+${m.value} STR`; icon = '⬆'; }
-      else if (m.kind === 'debuff') { label = 'Dull'; icon = '☁'; }
-      else { label = 'Singe'; icon = '🔥'; }
+      else if (m.kind === 'debuff') { label = `Weak ${m.value}`; icon = '☁'; }
+      else { label = `Burn ${m.value}`; icon = '🔥'; }
       ctx.fillStyle = 'rgba(10,6,14,0.85)'; rr(ctx, x - 56, y - 138, 112, 30, 9); ctx.fill();
       ctx.strokeStyle = m.kind === 'attack' ? '#ff7a5c' : '#9fc3e8'; ctx.lineWidth = 1.5; rr(ctx, x - 56, y - 138, 112, 30, 9); ctx.stroke();
       text(ctx, `Intent: ${icon} ${label}`, x, y - 122, 14, '#ffe9d9', 'center', true);
@@ -393,7 +393,7 @@ export class Renderer {
     const s = cardStats(inst);
     const base = CARDS[inst.id];
     const colors = { attack: '#a03428', skill: '#2c4a72', power: '#6b4a12' };
-    const affordable = !game.combat || s.cost <= game.combat.energy;
+    const affordable = game.state !== 'combat' || !game.combat || s.cost <= game.combat.energy;
     ctx.save();
     if (opts.lift) ctx.translate(0, -14);
     ctx.globalAlpha = affordable ? 1 : 0.55;
@@ -481,10 +481,11 @@ export class Renderer {
     const ctx = this.ctx;
     ctx.fillStyle = 'rgba(5,3,8,0.88)'; ctx.fillRect(0, 0, W, H);
     text(ctx, `YOUR DECK — ${game.deck.length} cards (click anywhere to close)`, 640, 70, 22, '#ffb347', 'center', true);
-    const cw = 148, ch = 208;
+    const manyD = game.deck.length > 14;
+    const cw = manyD ? 122 : 148, ch = manyD ? 172 : 208, colsD = manyD ? 8 : 7;
     game.deck.forEach((inst, i) => {
-      const col = i % 7, row = Math.floor(i / 7);
-      this.drawCard(game, inst, 84 + col * (cw + 12), 100 + row * (ch + 14), cw, ch, {});
+      const col = i % colsD, row = Math.floor(i / colsD);
+      this.drawCard(game, inst, (manyD ? 62 : 84) + col * (cw + 12), 100 + row * (ch + 14), cw, ch, {});
     });
     this.button(0, 0, W, H, 'hideDeck');
   }
@@ -531,7 +532,7 @@ export class Renderer {
     const healAmt = Math.floor(game.maxHp * 0.3) + (game.relics.includes('thick_gloves') ? 10 : 0);
     const opts = [
       { label: `Rest — heal ${healAmt} HP`, key: 'heal' },
-      { label: 'Hone — upgrade a random card', key: 'upgrade' },
+      { label: 'Hone — choose a card to upgrade', key: 'upgrade' },
     ];
     opts.forEach((opt, i) => {
       const y = 350 + i * 74;
@@ -592,10 +593,11 @@ export class Renderer {
     text(ctx, 'HONE A CARD — click one to upgrade it', 640, 74, 24, '#8be08b', 'center', true);
     text(ctx, 'Upgraded cards gain stronger numbers (shown with +). Choose wisely — one per rest.', 640, 106, 15, '#cbb7d9');
     const pool = game.deck.filter((d) => !d.up);
-    const cw = 148, ch = 208;
+    const many = pool.length > 14;
+    const cw = many ? 122 : 148, ch = many ? 172 : 208, cols = many ? 8 : 7;
     pool.forEach((inst, i) => {
-      const col = i % 7, row = Math.floor(i / 7);
-      const x = 84 + col * (cw + 12), y = 140 + row * (ch + 14);
+      const col = i % cols, row = Math.floor(i / cols);
+      const x = (many ? 62 : 84) + col * (cw + 12), y = 140 + row * (ch + 14);
       this.drawCard(game, inst, x, y, cw, ch, {});
       this.button(x, y, cw, ch, 'upgradeCard', { uid: inst.uid });
     });

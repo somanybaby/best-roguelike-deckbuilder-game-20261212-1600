@@ -35,6 +35,7 @@ export function starterDeck() {
   for (let i = 0; i < 5; i++) deck.push({ uid: `s${i}`, id: 'ember_slash', up: false });
   for (let i = 0; i < 4; i++) deck.push({ uid: `g${i}`, id: 'guard', up: false });
   deck.push({ uid: 'i0', id: 'ignite', up: false });
+  deck.push({ uid: 't0', id: 'twin_fang', up: false });
   return deck;
 }
 
@@ -53,6 +54,7 @@ export function cardStats(inst) {
   if (s.thorns) s.thorns += 2;
   if (s.bonusDmg) s.bonusDmg += 3;
   if (s.bashBlock) s.cost = Math.max(0, s.cost - 1);
+  if (s.fanBurn) s.cost = 0;
   if (s.energy) s.draw = (s.draw || 0) + 1;
   return s;
 }
@@ -64,10 +66,7 @@ export function displayText(inst) {
   const s = cardStats(inst);
   const b = CARDS[inst.id];
   if (!inst.up) return b.text;
-  return b.text.replace(/\d+/g, (m, off) => {
-    // Rebuild the headline numbers from upgraded stats for the common fields.
-    return m;
-  }) && upgradedText(inst, s);
+  return upgradedText(inst, s);
 }
 function upgradedText(inst, s) {
   const parts = [];
@@ -79,7 +78,7 @@ function upgradedText(inst, s) {
   if (s.block) parts.push(`Gain ${s.block} Block.`);
   if (s.burn) parts.push(`Apply ${s.burn} Burn.`);
   if (s.burnAll) parts.push(`Apply ${s.burnAll} Burn to ALL enemies.`);
-  if (s.draw) parts.push(`Draw ${s.draw} cards.`);
+  if (s.draw) parts.push(s.draw === 1 ? 'Draw 1 card.' : `Draw ${s.draw} cards.`);
   if (s.energy) parts.push(`Gain ${s.energy} Energy.`);
   if (s.heal) parts.push(`Heal ${s.heal} HP.`);
   if (s.weakAll) parts.push(`Apply ${s.weakAll} Weak to ALL enemies.`);
@@ -135,13 +134,13 @@ export const ENEMIES = {
     ],
   },
   furnace_heart: {
-    name: 'The Furnace Heart', cn: '熔心', hp: [138, 138], color: '#ff5a3c', kind: 'heart', boss: true,
+    name: 'The Furnace Heart', cn: '熔心', hp: [112, 112], color: '#ff5a3c', kind: 'heart', boss: true,
     moves: [
       { kind: 'attack', value: 12, label: 'Pulse Slam' },
       { kind: 'burn', value: 3, label: 'Heat Wave' },
       { kind: 'attack', value: 6, hits: 3, label: 'Triple Beat' },
-      { kind: 'buff', value: 2, label: 'Overdrive' },
-      { kind: 'attack', value: 18, label: 'Core Burst' },
+      { kind: 'buff', value: 1, label: 'Overdrive' },
+      { kind: 'attack', value: 16, label: 'Core Burst' },
     ],
   },
 };

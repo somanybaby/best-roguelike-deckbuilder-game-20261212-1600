@@ -18,8 +18,8 @@ export class Game {
     this.rng = new Rng(seed);
     this.seed = seed;
     this.state = 'map'; // map | combat | reward | event | rest | treasure | victory | defeat
-    this.maxHp = 72;
-    this.hp = 72;
+    this.maxHp = 76;
+    this.hp = 76;
     this.embers = 40; // currency for events / card removal
     this.deck = starterDeck();
     this.relics = [];
@@ -43,17 +43,19 @@ export class Game {
 
   // ---------- map ----------
   buildMap() {
+    this.specialCol = { 3: -1, 4: -1, 5: -1 };
     const rows = [];
     for (let r = 0; r < 7; r++) {
       const count = r === 6 ? 1 : this.rng.int(2, 3);
+      if (this.specialCol[r] !== undefined && this.specialCol[r] < 0) this.specialCol[r] = this.rng.int(0, count - 1);
       const nodes = [];
       for (let i = 0; i < count; i++) {
         let type;
         if (r === 6) type = 'boss';
         else if (r === 0) type = 'battle';
-        else if (r === 3) type = i === 0 ? 'rest' : this.rng.pick(['battle', 'event']);
-        else if (r === 4) type = i === 0 ? 'shop' : this.rng.pick(['battle', 'battle', 'event']);
-        else if (r === 5) type = i === 0 ? 'elite' : this.rng.pick(['battle', 'treasure', 'event']);
+        else if (r === 3) type = i === this.specialCol[r] ? 'rest' : this.rng.pick(['battle', 'event']);
+        else if (r === 4) type = i === this.specialCol[r] ? 'shop' : this.rng.pick(['battle', 'battle', 'event']);
+        else if (r === 5) type = i === this.specialCol[r] ? 'elite' : this.rng.pick(['battle', 'treasure', 'event']);
         else type = this.rng.pick(['battle', 'battle', 'battle', 'event', 'treasure', 'elite']);
         nodes.push({ row: r, idx: i, type, x: 0, y: 0, done: false, edges: [] });
       }
@@ -125,7 +127,7 @@ export class Game {
         body: 'A shrine of fused glass. Something warm pulses inside the offering bowl.',
         options: [
           { label: 'Pray (heal 12 HP)', apply: (g) => { g.hp = Math.min(g.maxHp, g.hp + 12); return 'Warmth mends your burns. +12 HP.'; } },
-          { label: 'Take the offering (gain a relic, lose 6 HP)', apply: (g) => { g.hp -= 6; const r = g.giveRelic(); return r ? `You seize the ${RELICS[r].name}, scalding your hands.` : 'Only embers remain. +30 embers.'; } },
+          { label: 'Take the offering (gain a relic, lose 6 HP)', apply: (g) => { g.hp -= 6; const r = g.giveRelic(); if (r) return `You seize the ${RELICS[r].name}, scalding your hands.`; g.embers += 30; return 'Only embers remain. +30 embers.'; } },
         ],
       },
       {
@@ -164,8 +166,8 @@ export class Game {
 
   // ---------- combat ----------
   startCombat(kind) {
-    // The boss is tuned by hand (138 HP): the row scaler must not inflate it.
-    const scale = kind === 'boss' ? 1 : 1 + this.floor * 0.12;
+    // The boss is tuned by hand (112 HP): the row scaler must not inflate it.
+    const scale = kind === 'boss' ? 1 : 1 + this.floor * 0.09;
     let ids;
     if (kind === 'boss') ids = ['furnace_heart'];
     else if (kind === 'elite') ids = [this.rng.pick(['kiln_golem', 'ash_mother'])];
@@ -288,7 +290,7 @@ export class Game {
     }
     if (s.fanBurn && target) {
       const b = target.burn;
-      if (b > 0) { this.damageEnemy(target, b, false); this.damageEnemy(target, b, false); target.burn = b * 2; this.sound.burn(); }
+      if (b > 0) { this.damageEnemy(target, b, false); if (target.hp > 0) this.damageEnemy(target, b, false); target.burn = b * 2; this.sound.burn(); }
     }
     if (s.dmg && s.bonusBurn && target && target.burn >= s.bonusBurn && target.hp > 0) this.damageEnemy(target, s.bonusDmg);
     if (s.burn && target) { target.burn += s.burn; this.sound.burn(); this.floater(target.x || 800, (target.y || 260) - 40, `Burn ${target.burn}`, '#ff9a3c'); }
@@ -349,7 +351,18 @@ export class Game {
     const c = this.combat;
     if (!c || c.over || this.state !== 'combat') return;
     this.sound.turn();
-    // Discard hand, enemies act, burn ticks, then a fresh turn.
+    // Your own Burn ticks and Weak fades first, then enemies act.
+    if (c.playerBurn > 0) {
+      this.hp -= c.playerBurn;
+      this.floater(300, 210, `Burn -${c.playerBurn}`, '#ff9a3c');
+      this.shake = Math.min(10, this.shake + 3);
+      c.playerBurn = Math.max(0, c.playerBurn - 1);
+      if (this.hp <= 0) {
+        if (this.hasRelic('phoenix_pin') && !this.phoenixUsed) { this.phoenixUsed = true; this.hp = Math.ceil(this.maxHp * 0.25); this.floater(300, 170, 'REVIVED', '#ffd76a'); }
+        else { this.hp = 0; this.state = 'defeat'; this.sound.defeat(); return; }
+      }
+    }
+    if (c.playerWeak > 0) c.playerWeak -= 1;
     c.discard.push(...c.hand);
     c.hand = [];
     for (const e of this.aliveEnemies()) this.enemyAct(e);
@@ -373,16 +386,6 @@ export class Game {
     this.turnCount += 1;
     c.energy = c.maxEnergy;
     c.block = 0;
-    if (c.playerBurn > 0) {
-      this.hp -= c.playerBurn;
-      this.floater(300, 210, `Burn -${c.playerBurn}`, '#ff9a3c');
-      c.playerBurn = Math.max(0, c.playerBurn - 1);
-      if (this.hp <= 0) {
-        if (this.hasRelic('phoenix_pin') && !this.phoenixUsed) { this.phoenixUsed = true; this.hp = Math.ceil(this.maxHp * 0.25); }
-        else { this.hp = 0; this.state = 'defeat'; this.sound.defeat(); return; }
-      }
-    }
-    if (c.playerWeak > 0) c.playerWeak -= 1;
     this.drawCards(5);
     this.message = `Turn ${c.turn}.`;
   }
@@ -393,6 +396,7 @@ export class Game {
     if (m.kind === 'attack') {
       const hits = m.hits || 1;
       for (let h = 0; h < hits; h++) {
+        if (e.hp <= 0) break;
         let dmg = m.value + e.strength;
         if (e.weak > 0) dmg = Math.floor(dmg * 0.75);
         const dealt = this.hurtPlayer(dmg);
@@ -452,9 +456,9 @@ export class Game {
     if (kind === 'heal') {
       const amt = Math.floor(this.maxHp * 0.3) + (this.hasRelic('thick_gloves') ? 10 : 0);
       this.hp = Math.min(this.maxHp, this.hp + amt);
-      this.message = `Rested. +${amt} HP.`;
       this.sound.reward();
       this.completeNode();
+      this.message = `Rested. +${amt} HP.`;
     } else {
       if (!this.deck.some((d) => !d.up)) { this.message = 'Every card is already honed.'; this.completeNode(); return; }
       this.state = 'upgrade';
@@ -463,20 +467,25 @@ export class Game {
   }
   upgradeCard(uid) {
     const c = this.deck.find((d) => d.uid === uid);
-    if (c && !c.up) { c.up = true; this.message = `${CARDS[c.id].name} honed to +.`; }
+    const name = c ? CARDS[c.id].name : '';
+    if (c && !c.up) c.up = true;
     this.sound.reward();
     this.completeNode();
+    if (name) this.message = `${name} honed to +.`;
   }
   eventChoice(idx) {
     const ev = this.event;
     if (!ev) return;
     const result = ev.options[idx].apply(this);
-    this.message = result;
     this.event = null;
     this.sound.reward();
     if (this.pendingElite) { this.pendingElite = false; this.startCombat('elite'); return; }
-    if (this.hp <= 0) { this.hp = 0; this.state = 'defeat'; return; }
+    if (this.hp <= 0) {
+      if (this.hasRelic('phoenix_pin') && !this.phoenixUsed) { this.phoenixUsed = true; this.hp = Math.ceil(this.maxHp * 0.25); }
+      else { this.hp = 0; this.state = 'defeat'; this.sound.defeat(); return; }
+    }
     this.completeNode();
+    this.message = result;
   }
   treasureDone() { this.combat = null; this.completeNode(); }
 
