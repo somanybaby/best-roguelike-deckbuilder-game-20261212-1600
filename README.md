@@ -9,7 +9,7 @@ A complete roguelike deckbuilder that plays offline in a desktop browser. You ar
 ## How a run plays
 
 - **A map of rooms that ends a run**: 7 rows of branching rooms (battles, an elite, mysteries, a rest hollow, treasure vaults) generated from the run's seed, ending at the Furnace Heart boss. Victory and defeat both close the run with a full summary.
-- **Real deckbuilding**: a 10-card starter deck (Ember Slash, Wick Guard, Ignite), 20 distinct cards in the reward pool (attacks, skills and powers — Burn synergies, Block-bash, Strength, Thorns, card draw, energy), and after every battle you pick 1 of 3 cards or skip. Rest hollows heal or hone a card to its + version.
+- **Real deckbuilding**: an 11-card starter deck (Ember Slash, Wick Guard, Ignite, Twin Fang), 20 distinct cards in the reward pool (attacks, skills and powers — Burn synergies, Block-bash, Strength, Thorns, card draw, energy), and after every battle you pick 1 of 3 cards or skip. Rest hollows heal or hone a card to its + version.
 - **Readable combat**: 3 Energy a turn, draw 5, discard and reshuffle; every enemy shows its intent (damage, block, buff, debuff, singe) with its move name before it acts. Burn ticks at end of turn, Weak dulls attacks, Block carries only within the turn.
 - **The Ash Forge**: a guaranteed shop room mid-descent sells cards by rarity, a relic, and a starter-card melt-down — embers always have somewhere to go. Rest hollows let you choose which card to hone.
 - **Relics & events**: six relics (Warm Coal, Iron Lantern, Ember Jar, Sharp Wick, Thick Gloves, Phoenix Pin) from elites, vaults and events; four multi-choice mystery events with real trade-offs, including one that summons an elite.
