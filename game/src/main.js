@@ -28,8 +28,16 @@ function newRun(newSeed) {
 // Deterministic scenes for the maker's screenshots (?shot=...&seed=...).
 function setupShot(name) {
   if (name === 'start') {
+    // Stage a mid-descent map: one room cleared, the delver under way.
+    const first = game.map[0][0];
+    first.done = true;
+    game.currentNode = first;
+    game.floor = 0;
+    game.hp = 64; game.embers = 97; game.kills = 2;
+    game.relics = ['iron_lantern'];
+    game.deck.push({ uid: 'm1', id: 'bulwark', up: false }, { uid: 'm2', id: 'twin_fang', up: false });
     game.time = 2.4;
-    game.message = 'Choose a room to begin the descent.';
+    game.message = 'Row 1 cleared. Choose the next room — the Heart beats below.';
   } else if (name === 'play') {
     const first = game.map[0][0];
     game.currentNode = first; game.floor = 2;
@@ -117,6 +125,11 @@ function act(btn) {
     case 'event': game.eventChoice(btn.index); break;
     case 'rest': game.restChoice(btn.kind); break;
     case 'treasureDone': game.treasureDone(); break;
+    case 'shopCard': game.shopBuyCard(btn.index); break;
+    case 'shopRelic': game.shopBuyRelic(); break;
+    case 'shopRemoval': game.shopRemoval(); break;
+    case 'shopDone': game.shopDone(); break;
+    case 'upgradeCard': game.upgradeCard(btn.uid); break;
     case 'showDeck': game.showDeck = true; break;
     case 'hideDeck': game.showDeck = false; break;
     case 'restart': newRun(`${seed}-${Date.now() % 997}`); break;

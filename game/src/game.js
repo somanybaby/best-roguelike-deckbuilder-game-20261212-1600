@@ -52,6 +52,7 @@ export class Game {
         if (r === 6) type = 'boss';
         else if (r === 0) type = 'battle';
         else if (r === 3) type = i === 0 ? 'rest' : this.rng.pick(['battle', 'event']);
+        else if (r === 4) type = i === 0 ? 'shop' : this.rng.pick(['battle', 'battle', 'event']);
         else if (r === 5) type = i === 0 ? 'elite' : this.rng.pick(['battle', 'treasure', 'event']);
         else type = this.rng.pick(['battle', 'battle', 'battle', 'event', 'treasure', 'elite']);
         nodes.push({ row: r, idx: i, type, x: 0, y: 0, done: false, edges: [] });
@@ -88,6 +89,7 @@ export class Game {
     this.floor = node.row;
     this.sound.ensure(); this.sound.click();
     if (node.type === 'battle' || node.type === 'elite' || node.type === 'boss') this.startCombat(node.type);
+    else if (node.type === 'shop') { this.state = 'shop'; this.shop = this.makeShop(); this.message = 'The Ash Forge glows. Spend embers, or move on.'; }
     else if (node.type === 'event') { this.state = 'event'; this.event = this.makeEvent(); }
     else if (node.type === 'rest') { this.state = 'rest'; this.message = 'A quiet hollow. Rest, or hone a card.'; }
     else if (node.type === 'treasure') {
@@ -162,7 +164,8 @@ export class Game {
 
   // ---------- combat ----------
   startCombat(kind) {
-    const scale = 1 + this.floor * 0.12;
+    // The boss is tuned by hand (138 HP): the row scaler must not inflate it.
+    const scale = kind === 'boss' ? 1 : 1 + this.floor * 0.12;
     let ids;
     if (kind === 'boss') ids = ['furnace_heart'];
     else if (kind === 'elite') ids = [this.rng.pick(['kiln_golem', 'ash_mother'])];
@@ -173,7 +176,7 @@ export class Game {
     }
     const enemies = ids.map((id, i) => {
       const def = ENEMIES[id];
-      const hp = Math.round(this.rng.int(def.hp[0], def.hp[1]) * (kind === 'elite' ? 1.35 : scale));
+      const hp = Math.round(this.rng.int(def.hp[0], def.hp[1]) * (kind === 'elite' ? scale * 1.3 : scale));
       return {
         id, def, hp, maxHp: hp, block: 0, burn: 0, weak: 0, strength: 0,
         move: null, moveIdx: this.rng.int(0, def.moves.length - 1), x: 0, y: 0, slot: i, flash: 0,
@@ -184,6 +187,7 @@ export class Game {
       drawPile: this.rng.shuffle(this.deck.map((c) => ({ ...c }))),
       hand: [], discard: [], exhaustPile: [],
       energy: 3, maxEnergy: 3, block: 0, strength: 0, thorns: 0,
+      playerBurn: 0, playerWeak: 0,
       turn: 1, over: false,
     };
     if (this.hasRelic('warm_coal')) this.combat.energy += 1;
@@ -218,6 +222,7 @@ export class Game {
     if (isAttack) {
       dmg += c.strength;
       if (this.hasRelic('sharp_wick')) dmg += 1;
+      if (c.playerWeak > 0) dmg = Math.floor(dmg * 0.75);
     }
     const blocked = Math.min(e.block, dmg);
     e.block -= blocked;
@@ -275,9 +280,9 @@ export class Game {
     const targets = this.aliveEnemies();
     const target = targets[Math.min(targetIdx, targets.length - 1)] || targets[0];
     if (s.block) { c.block += s.block; this.sound.block(); this.floater(300, 250, `+${s.block} Block`, '#9fc3e8'); }
-    if (s.dmg) {
-      if (s.bashBlock) this.damageEnemy(target, c.block);
-      else if (s.all) { for (const e of targets) this.damageEnemy(e, s.dmg); }
+    if (s.bashBlock) this.damageEnemy(target, c.block);
+    else if (s.dmg) {
+      if (s.all) { for (const e of targets) this.damageEnemy(e, s.dmg); }
       else if (s.hits) { for (let h = 0; h < s.hits; h++) { if (target.hp > 0) this.damageEnemy(target, s.dmg); } }
       else this.damageEnemy(target, s.dmg);
     }
@@ -317,8 +322,19 @@ export class Game {
     }
   }
   makeReward() {
-    const pool = this.rng.shuffle(REWARD_POOL);
-    this.rewardChoices = pool.slice(0, 3).map((id) => ({ uid: nextUid(), id, up: false }));
+    // Rarity-weighted: commons anchor a deck, rares are treats; elites pay better.
+    const elite = this.combat && this.combat.kind === 'elite';
+    const byRarity = { common: [], uncommon: [], rare: [] };
+    for (const id of REWARD_POOL) byRarity[CARDS[id].rarity].push(id);
+    const picks = [];
+    while (picks.length < 3) {
+      const roll = this.rng.next();
+      const rarity = elite ? (roll < 0.45 ? 'uncommon' : roll < 0.75 ? 'rare' : 'common')
+        : (roll < 0.55 ? 'common' : roll < 0.88 ? 'uncommon' : 'rare');
+      const pool = byRarity[rarity].filter((id) => !picks.includes(id));
+      if (pool.length) picks.push(this.rng.pick(pool));
+    }
+    this.rewardChoices = picks.map((id) => ({ uid: nextUid(), id, up: elite && this.rng.chance(0.2) }));
   }
   takeReward(idx) {
     if (idx >= 0 && this.rewardChoices[idx]) {
@@ -357,6 +373,16 @@ export class Game {
     this.turnCount += 1;
     c.energy = c.maxEnergy;
     c.block = 0;
+    if (c.playerBurn > 0) {
+      this.hp -= c.playerBurn;
+      this.floater(300, 210, `Burn -${c.playerBurn}`, '#ff9a3c');
+      c.playerBurn = Math.max(0, c.playerBurn - 1);
+      if (this.hp <= 0) {
+        if (this.hasRelic('phoenix_pin') && !this.phoenixUsed) { this.phoenixUsed = true; this.hp = Math.ceil(this.maxHp * 0.25); }
+        else { this.hp = 0; this.state = 'defeat'; this.sound.defeat(); return; }
+      }
+    }
+    if (c.playerWeak > 0) c.playerWeak -= 1;
     this.drawCards(5);
     this.message = `Turn ${c.turn}.`;
   }
@@ -375,22 +401,69 @@ export class Game {
       }
     } else if (m.kind === 'block') { e.block += m.value; this.floater(e.x || 800, (e.y || 260) - 40, `+${m.value} Block`, '#9fc3e8'); }
     else if (m.kind === 'buff') { e.strength += m.value; this.floater(e.x || 800, (e.y || 260) - 40, `Strength +${m.value}`, '#ffd76a'); }
-    else if (m.kind === 'debuff') { c.strength = Math.max(-3, c.strength - 1); this.floater(300, 200, 'Strength dulled', '#c9a0ff'); }
-    else if (m.kind === 'burn') { /* enemies singe your guard: lose block, small damage */
-      const dealt = this.hurtPlayer(2);
-      if (dealt >= 0) this.floater(300, 280, 'Singed!', '#ff9a3c');
+    else if (m.kind === 'debuff') { c.playerWeak += 2; this.floater(300, 200, 'Weakened!', '#c9a0ff'); }
+    else if (m.kind === 'burn') { /* cinders catch on your cloak: Burn ticks on your turns */
+      c.playerBurn += m.value;
+      this.floater(300, 280, `You burn! ${c.playerBurn}`, '#ff9a3c');
+      this.sound.burn();
     }
   }
+  makeShop() {
+    const price = { common: 45, uncommon: 70, rare: 105 };
+    const cards = this.rng.shuffle(REWARD_POOL).slice(0, 3).map((id) => ({ uid: nextUid(), id, up: false, price: price[CARDS[id].rarity], sold: false }));
+    const relicPool = RELIC_POOL.filter((id) => !this.relics.includes(id));
+    return {
+      cards,
+      relic: relicPool.length ? { id: this.rng.pick(relicPool), price: 115, sold: false } : null,
+      removal: { price: 50, sold: false },
+    };
+  }
+  shopBuyCard(i) {
+    const item = this.shop && this.shop.cards[i];
+    if (!item || item.sold || this.embers < item.price) return;
+    this.embers -= item.price;
+    item.sold = true;
+    this.deck.push({ uid: item.uid, id: item.id, up: false });
+    this.message = `${CARDS[item.id].name} added to your deck.`;
+    this.sound.coin();
+  }
+  shopBuyRelic() {
+    const r = this.shop && this.shop.relic;
+    if (!r || r.sold || this.embers < r.price) return;
+    this.embers -= r.price;
+    r.sold = true;
+    this.relics.push(r.id);
+    this.message = `${RELICS[r.id].name} is yours.`;
+    this.sound.coin();
+  }
+  shopRemoval() {
+    const r = this.shop && this.shop.removal;
+    if (!r || r.sold || this.embers < r.price) return;
+    const i = this.deck.findIndex((d) => !d.up && (d.id === 'ember_slash' || d.id === 'guard' || d.id === 'ignite'));
+    if (i < 0) { this.message = 'No plain starter card left to melt down.'; return; }
+    this.embers -= r.price;
+    r.sold = true;
+    const [gone] = this.deck.splice(i, 1);
+    this.message = `The forge melts ${CARDS[gone.id].name} into slag.`;
+    this.sound.coin();
+  }
+  shopDone() { this.shop = null; this.completeNode(); }
   restChoice(kind) {
     if (kind === 'heal') {
       const amt = Math.floor(this.maxHp * 0.3) + (this.hasRelic('thick_gloves') ? 10 : 0);
       this.hp = Math.min(this.maxHp, this.hp + amt);
       this.message = `Rested. +${amt} HP.`;
+      this.sound.reward();
+      this.completeNode();
     } else {
-      const c = this.rng.pick(this.deck.filter((d) => !d.up));
-      if (c) { c.up = true; this.message = `${CARDS[c.id].name} honed to +.`; }
-      else this.message = 'Every card is already honed.';
+      if (!this.deck.some((d) => !d.up)) { this.message = 'Every card is already honed.'; this.completeNode(); return; }
+      this.state = 'upgrade';
+      this.message = 'Choose a card to hone.';
     }
+  }
+  upgradeCard(uid) {
+    const c = this.deck.find((d) => d.uid === uid);
+    if (c && !c.up) { c.up = true; this.message = `${CARDS[c.id].name} honed to +.`; }
     this.sound.reward();
     this.completeNode();
   }

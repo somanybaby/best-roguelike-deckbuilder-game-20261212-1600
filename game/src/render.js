@@ -43,6 +43,7 @@ const NODE_STYLE = {
   elite: { glyph: '☠', label: 'Elite', color: '#ff5a5a' },
   event: { glyph: '?', label: 'Mystery', color: '#c9a0ff' },
   rest: { glyph: '✚', label: 'Rest', color: '#8be08b' },
+  shop: { glyph: '⚒', label: 'Ash Forge', color: '#ffb37a' },
   treasure: { glyph: '✦', label: 'Vault', color: '#ffd76a' },
   boss: { glyph: '♥', label: 'Furnace Heart', color: '#ff3c3c' },
 };
@@ -63,6 +64,8 @@ export class Renderer {
     else if (game.state === 'combat' || game.state === 'reward') this.drawCombat(game);
     else if (game.state === 'event') this.drawEvent(game);
     else if (game.state === 'rest') this.drawRest(game);
+    else if (game.state === 'shop') this.drawShop(game);
+    else if (game.state === 'upgrade') this.drawUpgrade(game);
     if (game.state === 'victory') this.drawEnd(game, true);
     if (game.state === 'defeat') this.drawEnd(game, false);
     this.topBar(game);
@@ -98,6 +101,29 @@ export class Renderer {
     // floor stones
     ctx.strokeStyle = 'rgba(0,0,0,0.35)';
     for (let i = 0; i < 9; i++) { ctx.beginPath(); ctx.moveTo(0, 470 + i * 30); ctx.lineTo(W, 455 + i * 34); ctx.stroke(); }
+    // vault arches receding into the dark
+    ctx.strokeStyle = 'rgba(190,150,110,0.13)';
+    ctx.lineWidth = 10;
+    for (const [ax, aw, ah] of [[140, 1080, 430], [300, 760, 330], [430, 500, 250]]) {
+      ctx.beginPath();
+      ctx.moveTo(ax, 470); ctx.lineTo(ax, 470 - ah + aw / 2);
+      ctx.arc(ax + aw / 2, 470 - ah + aw / 2, aw / 2, Math.PI, 0);
+      ctx.lineTo(ax + aw, 470);
+      ctx.stroke();
+    }
+    ctx.lineWidth = 1;
+    // molten cracks in the floor
+    ctx.strokeStyle = 'rgba(255,110,50,0.20)';
+    ctx.lineWidth = 2;
+    for (const [x0, y0, x1, y1, x2, y2] of [[120, 640, 220, 622, 300, 646], [880, 668, 960, 640, 1060, 660], [520, 690, 600, 668, 690, 688]]) {
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    }
+    ctx.lineWidth = 1;
+  }
+  shadow(x, y, w) {
+    const ctx = this.ctx;
+    ctx.fillStyle = 'rgba(0,0,0,0.42)';
+    ctx.beginPath(); ctx.ellipse(x, y, w, w * 0.22, 0, 0, Math.PI * 2); ctx.fill();
   }
   topBar(game) {
     const ctx = this.ctx;
@@ -163,7 +189,7 @@ export class Renderer {
       ctx.fillStyle = '#ffd76a'; ctx.fill(); ctx.strokeStyle = '#7a4a12'; ctx.stroke();
       text(ctx, 'YOU', game.currentNode.x, game.currentNode.y - 62, 11, '#ffd76a', 'center', true);
     }
-    text(ctx, 'Click a glowing room to enter it.  ⚔ Battle · ☠ Elite · ? Mystery · ✚ Rest · ✦ Vault · ♥ Boss', 640, 688, 14, '#9a8ab0');
+    text(ctx, 'Click a glowing room to enter it.  ⚔ Battle · ☠ Elite · ? Mystery · ✚ Rest · ⚒ Ash Forge · ✦ Vault · ♥ Boss', 640, 688, 14, '#9a8ab0');
     if (treasureOverlay) {
       ctx.fillStyle = 'rgba(5,3,8,0.72)'; ctx.fillRect(0, 0, W, H);
       ctx.fillStyle = '#2b1d33'; rr(ctx, 340, 230, 600, 240, 16); ctx.fill();
@@ -177,6 +203,7 @@ export class Renderer {
   }
   drawWickbearer(game, x, y, scale = 1) {
     const ctx = this.ctx;
+    this.shadow(x, y + 46 * scale, 44 * scale);
     const bob = Math.sin(game.time * 2.2) * 3;
     ctx.save(); ctx.translate(x, y + bob); ctx.scale(scale, scale);
     // cloak
@@ -200,16 +227,19 @@ export class Renderer {
       ctx.fillStyle = '#2c4a72'; rr(ctx, x - 30, y + 58, 60, 26, 8); ctx.fill();
       text(ctx, `🛡 ${game.combat.block}`, x, y + 72, 15, '#cfe6ff', 'center', true);
     }
-    if (game.combat && (game.combat.strength || game.combat.thorns)) {
+    if (game.combat && (game.combat.strength || game.combat.thorns || game.combat.playerBurn || game.combat.playerWeak)) {
       const bits = [];
       if (game.combat.strength) bits.push(`STR ${game.combat.strength > 0 ? '+' : ''}${game.combat.strength}`);
       if (game.combat.thorns) bits.push(`THORNS ${game.combat.thorns}`);
-      text(ctx, bits.join('  '), x, y + 100, 13, '#ffd76a');
+      if (game.combat.playerBurn) bits.push(`🔥 BURN ${game.combat.playerBurn}`);
+      if (game.combat.playerWeak) bits.push(`WEAK ${game.combat.playerWeak}`);
+      text(ctx, bits.join('  '), x, y + 100, 13, game.combat.playerBurn ? '#ff9a5c' : '#ffd76a');
     }
   }
   drawEnemy(game, e, x, y) {
     const ctx = this.ctx;
     e.x = x; e.y = y;
+    this.shadow(x, y + 52, e.def.kind === 'heart' || e.def.kind === 'golem' ? 58 : 40);
     const flash = e.flash > 0.5;
     const col = flash ? '#ffffff' : e.def.color;
     const t = game.time;
@@ -296,6 +326,68 @@ export class Renderer {
     }
     if (game.state === 'combat' && e.hp > 0) this.button(x - 64, y - 140, 128, 250, 'target', { enemy: e });
   }
+  emblem(id, cx, cy, r, color) {
+    const ctx = this.ctx;
+    ctx.save(); ctx.translate(cx, cy);
+    ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    const flame = () => {
+      ctx.beginPath();
+      ctx.moveTo(0, r);
+      ctx.bezierCurveTo(-r * 0.9, r * 0.3, -r * 0.35, -r * 0.3, 0, -r);
+      ctx.bezierCurveTo(r * 0.35, -r * 0.3, r * 0.9, r * 0.3, 0, r);
+      ctx.fill();
+      ctx.fillStyle = '#fff3b0';
+      ctx.beginPath(); ctx.ellipse(0, r * 0.35, r * 0.28, r * 0.42, 0, 0, Math.PI * 2); ctx.fill();
+    };
+    const blades = (n) => {
+      for (let i = 0; i < n; i++) {
+        const dx = (i - (n - 1) / 2) * r * 0.55;
+        ctx.beginPath(); ctx.moveTo(dx - r * 0.55, r * 0.7); ctx.lineTo(dx + r * 0.55, -r * 0.7); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(dx + r * 0.55, -r * 0.7); ctx.lineTo(dx + r * 0.28, -r * 0.72); ctx.lineTo(dx + r * 0.52, -r * 0.42); ctx.closePath(); ctx.fill();
+      }
+    };
+    const shield = () => {
+      ctx.beginPath();
+      ctx.moveTo(0, -r); ctx.lineTo(r * 0.8, -r * 0.6); ctx.lineTo(r * 0.8, r * 0.2);
+      ctx.quadraticCurveTo(r * 0.8, r * 0.8, 0, r);
+      ctx.quadraticCurveTo(-r * 0.8, r * 0.8, -r * 0.8, r * 0.2);
+      ctx.lineTo(-r * 0.8, -r * 0.6); ctx.closePath();
+      ctx.globalAlpha = 0.85; ctx.fill(); ctx.globalAlpha = 1;
+    };
+    switch (id) {
+      case 'ember_slash': case 'coup': blades(1); break;
+      case 'twin_fang': blades(2); break;
+      case 'ignite': case 'immolate': case 'fan_flames': flame(); break;
+      case 'flare_burst':
+        flame();
+        for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; ctx.beginPath(); ctx.moveTo(Math.cos(a) * r * 1.05, Math.sin(a) * r * 1.05); ctx.lineTo(Math.cos(a) * r * 1.35, Math.sin(a) * r * 1.35); ctx.stroke(); }
+        break;
+      case 'guard': case 'bulwark': case 'fortify': case 'ember_wall': shield(); break;
+      case 'shield_bash': shield(); ctx.beginPath(); ctx.moveTo(-r * 0.9, 0); ctx.lineTo(r * 0.9, 0); ctx.stroke(); break;
+      case 'heavy_maul':
+        ctx.fillRect(-r * 0.95, -r * 0.85, r * 1.15, r * 0.62);
+        ctx.save(); ctx.rotate(0.6); ctx.fillRect(-r * 0.09, -r * 0.2, r * 0.18, r * 1.25); ctx.restore();
+        break;
+      case 'scout_lantern': case 'kindle': case 'second_wind':
+        ctx.beginPath(); ctx.arc(0, 0, r * 0.62, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(0, 0, r * 0.22, 0, Math.PI * 2); ctx.fill();
+        for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.4; ctx.beginPath(); ctx.moveTo(Math.cos(a) * r * 0.8, Math.sin(a) * r * 0.8); ctx.lineTo(Math.cos(a) * r * 1.1, Math.sin(a) * r * 1.1); ctx.stroke(); }
+        break;
+      case 'siphon_core':
+        ctx.beginPath(); ctx.moveTo(0, -r); ctx.bezierCurveTo(r * 0.75, -r * 0.1, r * 0.6, r * 0.55, 0, r * 0.8); ctx.bezierCurveTo(-r * 0.6, r * 0.55, -r * 0.75, -r * 0.1, 0, -r); ctx.fill();
+        break;
+      case 'ash_cloud':
+        for (const [ox, oy, orad] of [[-0.45, 0.15, 0.5], [0.1, -0.2, 0.62], [0.55, 0.2, 0.45], [0, 0.3, 0.55]]) { ctx.beginPath(); ctx.arc(ox * r, oy * r, orad * r, 0, Math.PI * 2); ctx.globalAlpha = 0.75; ctx.fill(); }
+        ctx.globalAlpha = 1;
+        break;
+      case 'stoke': case 'bramble':
+        for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); ctx.stroke(); }
+        ctx.beginPath(); ctx.arc(0, 0, r * 0.3, 0, Math.PI * 2); ctx.fill();
+        break;
+      default: ctx.beginPath(); ctx.arc(0, 0, r * 0.6, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
   drawCard(game, inst, x, y, w, h, opts = {}) {
     const ctx = this.ctx;
     const s = cardStats(inst);
@@ -308,7 +400,9 @@ export class Renderer {
     ctx.fillStyle = '#1d1424'; rr(ctx, x, y, w, h, 12); ctx.fill();
     ctx.fillStyle = colors[base.type]; rr(ctx, x, y, w, 40, 12); ctx.fill();
     ctx.fillRect(x, y + 26, w, 14);
-    ctx.lineWidth = opts.selected ? 4 : 2; ctx.strokeStyle = opts.selected ? '#ffd76a' : '#8a6d4f';
+    const frame = opts.selected ? '#ffd76a' : base.rarity === 'rare' ? '#e8b64c' : base.rarity === 'uncommon' ? '#aebfd4' : '#8a6d4f';
+    ctx.lineWidth = opts.selected ? 4 : base.rarity === 'rare' || base.rarity === 'uncommon' ? 3 : 2;
+    ctx.strokeStyle = frame;
     rr(ctx, x, y, w, h, 12); ctx.stroke();
     // cost orb
     ctx.beginPath(); ctx.arc(x + 20, y + 20, 14, 0, Math.PI * 2);
@@ -316,12 +410,10 @@ export class Renderer {
     ctx.strokeStyle = '#5c3410'; ctx.stroke();
     text(ctx, `${s.cost}`, x + 20, y + 21, 16, '#2a1608', 'center', true);
     text(ctx, displayName(inst), x + w / 2 + 8, y + 21, w > 150 ? 15 : 13, '#fff2df', 'center', true);
-    // art window: a little procedural emblem per type
+    // art window: a bespoke procedural emblem per card
     ctx.fillStyle = 'rgba(255,180,90,0.10)'; rr(ctx, x + 12, y + 50, w - 24, h * 0.30, 8); ctx.fill();
     const cx = x + w / 2, cy = y + 50 + h * 0.15;
-    ctx.fillStyle = base.type === 'attack' ? '#ff9a5c' : base.type === 'skill' ? '#9fc3e8' : '#ffd76a';
-    ctx.font = `${Math.floor(h * 0.20)}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(base.type === 'attack' ? '⚔' : base.type === 'skill' ? '🛡' : '✦', cx, cy);
+    this.emblem(inst.id, cx, cy, h * 0.105, base.type === 'attack' ? '#ff9a5c' : base.type === 'skill' ? '#9fc3e8' : '#ffd76a');
     text(ctx, base.type.toUpperCase() + (base.rarity !== 'starter' ? ` · ${base.rarity}` : ''), cx, y + 56 + h * 0.30, 10, '#a894c0');
     wrap(ctx, displayText(inst), cx, y + 74 + h * 0.30, w - 22, w > 150 ? 14 : 12, '#efe4d2');
     if (s.exhaust) text(ctx, 'exhaust', cx, y + h - 12, 10, '#8a7a9f');
@@ -348,8 +440,8 @@ export class Renderer {
     text(ctx, 'ENERGY', 84, 616, 10, '#2a1608', 'center', true);
     text(ctx, `Draw pile: ${c.drawPile.length}`, 84, 664, 13, '#cbb7d9');
     text(ctx, `Discard: ${c.discard.length}`, 1196, 664, 13, '#cbb7d9');
-    text(ctx, `Turn ${c.turn}`, 640, 470, 15, '#9a8ab0');
-    if (game.selectedCard >= 0) text(ctx, 'Now click an enemy to strike — or click the card again to put it back.', 640, 494, 14, '#ffd76a');
+    text(ctx, `Turn ${c.turn}`, 640, 464, 15, '#9a8ab0');
+    if (game.selectedCard >= 0) text(ctx, 'Now click an enemy to strike — or click the card again to put it back.', 640, 486, 14, '#ffd76a');
     // hand
     const n = c.hand.length;
     const cw = 148, ch = 208, gap = 10;
@@ -361,6 +453,18 @@ export class Renderer {
       this.button(x, y, cw, ch, 'card', { index: i });
       text(ctx, `${i + 1}`, x + cw / 2, y + ch + 14, 11, '#6f5f86');
     });
+    // targeting arrow from a selected attack card to the first living enemy
+    if (game.selectedCard >= 0 && alive.length) {
+      const i = game.selectedCard;
+      const sx = x0 + i * (cw + gap) + cw / 2, sy = 500;
+      const tx = alive[0].x || 830, ty = (alive[0].y || 290) - 60;
+      ctx.strokeStyle = 'rgba(255,215,106,0.85)'; ctx.lineWidth = 3; ctx.setLineDash([10, 7]);
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.quadraticCurveTo((sx + tx) / 2, Math.min(sy, ty) - 90, tx, ty); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#ffd76a';
+      ctx.beginPath(); ctx.moveTo(tx, ty + 12); ctx.lineTo(tx - 8, ty - 4); ctx.lineTo(tx + 8, ty - 4); ctx.closePath(); ctx.fill();
+      ctx.lineWidth = 1;
+    }
     // end turn
     const b = this.button(1090, 520, 150, 54, 'endTurn');
     ctx.fillStyle = '#8a5a1d'; rr(ctx, b.x, b.y, b.w, b.h, 12); ctx.fill();
@@ -437,6 +541,65 @@ export class Renderer {
       text(ctx, opt.label, 640, y + 29, 17, '#eaffea', 'center', true);
     });
   }
+  drawShop(game) {
+    const ctx = this.ctx;
+    const shop = game.shop;
+    text(ctx, '⚒ THE ASH FORGE ⚒', 640, 120, 26, '#ffb37a', 'center', true);
+    text(ctx, `You carry ✦ ${game.embers} embers. The smith fans her coals and waits.`, 640, 152, 16, '#e8d9c8');
+    const cw = 190, ch = 262;
+    shop.cards.forEach((item, i) => {
+      const x = 150 + i * (cw + 24), y = 190;
+      if (item.sold) {
+        ctx.fillStyle = 'rgba(20,14,24,0.7)'; rr(ctx, x, y, cw, ch, 12); ctx.fill();
+        text(ctx, 'SOLD', x + cw / 2, y + ch / 2, 22, '#8a7a9f', 'center', true);
+        return;
+      }
+      this.drawCard(game, item, x, y, cw, ch, {});
+      const afford = game.embers >= item.price;
+      ctx.fillStyle = afford ? '#8a5a1d' : '#3a3230'; rr(ctx, x + 20, y + ch + 10, cw - 40, 38, 9); ctx.fill();
+      text(ctx, `Buy · ✦ ${item.price}`, x + cw / 2, y + ch + 30, 15, afford ? '#ffe9c9' : '#9a8a7a', 'center', true);
+      this.button(x, y, cw, ch + 52, 'shopCard', { index: i });
+    });
+    // relic + removal column
+    const rx = 830;
+    ctx.fillStyle = '#241830'; rr(ctx, rx, 190, 300, 150, 14); ctx.fill();
+    ctx.strokeStyle = '#c9a86a'; rr(ctx, rx, 190, 300, 150, 14); ctx.stroke();
+    if (shop.relic && !shop.relic.sold) {
+      text(ctx, `RELIC · ${RELICS[shop.relic.id].name}`, rx + 150, 222, 17, '#ffd76a', 'center', true);
+      wrap(ctx, RELICS[shop.relic.id].text, rx + 150, 252, 260, 14, '#e8d9c8');
+      const afford = game.embers >= shop.relic.price;
+      ctx.fillStyle = afford ? '#8a5a1d' : '#3a3230'; rr(ctx, rx + 70, 292, 160, 36, 9); ctx.fill();
+      text(ctx, `Buy · ✦ ${shop.relic.price}`, rx + 150, 311, 14, afford ? '#ffe9c9' : '#9a8a7a', 'center', true);
+      this.button(rx, 190, 300, 150, 'shopRelic');
+    } else text(ctx, shop.relic ? 'Relic sold' : 'No relics left to sell', rx + 150, 265, 16, '#9a8ab0', 'center', true);
+    ctx.fillStyle = '#241830'; rr(ctx, rx, 356, 300, 96, 14); ctx.fill();
+    ctx.strokeStyle = '#8a6d4f'; rr(ctx, rx, 356, 300, 96, 14); ctx.stroke();
+    if (!shop.removal.sold) {
+      text(ctx, 'Melt a starter card', rx + 150, 386, 16, '#f0e2f0', 'center', true);
+      const afford = game.embers >= shop.removal.price;
+      ctx.fillStyle = afford ? '#5c3a5e' : '#3a3230'; rr(ctx, rx + 70, 404, 160, 34, 9); ctx.fill();
+      text(ctx, `Melt · ✦ ${shop.removal.price}`, rx + 150, 422, 14, afford ? '#ffe9c9' : '#9a8a7a', 'center', true);
+      this.button(rx, 356, 300, 96, 'shopRemoval');
+    } else text(ctx, 'The forge rests', rx + 150, 404, 15, '#9a8ab0', 'center', true);
+    const b = this.button(490, 560, 300, 52, 'shopDone');
+    ctx.fillStyle = '#3a2c48'; rr(ctx, b.x, b.y, b.w, b.h, 11); ctx.fill();
+    ctx.strokeStyle = '#8a7ab0'; rr(ctx, b.x, b.y, b.w, b.h, 11); ctx.stroke();
+    text(ctx, 'Leave the forge', 640, 587, 17, '#e8dcff', 'center', true);
+  }
+  drawUpgrade(game) {
+    const ctx = this.ctx;
+    ctx.fillStyle = 'rgba(5,3,8,0.88)'; ctx.fillRect(0, 0, W, H);
+    text(ctx, 'HONE A CARD — click one to upgrade it', 640, 74, 24, '#8be08b', 'center', true);
+    text(ctx, 'Upgraded cards gain stronger numbers (shown with +). Choose wisely — one per rest.', 640, 106, 15, '#cbb7d9');
+    const pool = game.deck.filter((d) => !d.up);
+    const cw = 148, ch = 208;
+    pool.forEach((inst, i) => {
+      const col = i % 7, row = Math.floor(i / 7);
+      const x = 84 + col * (cw + 12), y = 140 + row * (ch + 14);
+      this.drawCard(game, inst, x, y, cw, ch, {});
+      this.button(x, y, cw, ch, 'upgradeCard', { uid: inst.uid });
+    });
+  }
   drawEnd(game, won) {
     const ctx = this.ctx;
     ctx.fillStyle = won ? 'rgba(20,10,4,0.88)' : 'rgba(8,4,10,0.9)'; ctx.fillRect(0, 0, W, H);
@@ -450,10 +613,26 @@ export class Renderer {
     text(ctx, won ? 'THE FURNACE HEART IS STILLED' : 'THE ASH CLAIMS ANOTHER', 640, 240, 42, won ? '#ffd76a' : '#ff8a7a', 'center', true);
     text(ctx, won ? '熔心已熄 — the vault breathes again, and your deck sings with embers.' : '灰烬又收一人 — your light gutters out in the deep.', 640, 292, 18, '#e8d9c8');
     const mins = Math.max(1, Math.round((Date.now() - game.startedAt) / 60000));
-    wrap(ctx, `Run summary: ${game.kills} foes slain · deck of ${game.deck.length} cards · ${game.relics.length} relics · ${game.embers} embers · seed ${game.seed} · about ${mins} min`, 640, 350, 760, 18, '#cbb7d9');
-    const b = this.button(490, 420, 300, 56, 'restart');
+    const stats = [
+      ['Foes slain', `${game.kills}`],
+      ['HP left', `${game.hp} / ${game.maxHp}`],
+      ['Deck size', `${game.deck.length}`],
+      ['Embers', `${game.embers}`],
+    ];
+    stats.forEach(([label, value], i) => {
+      const x = 240 + i * 205, y = 330;
+      ctx.fillStyle = 'rgba(30,20,38,0.9)'; rr(ctx, x, y, 185, 84, 12); ctx.fill();
+      ctx.strokeStyle = won ? '#c9a86a' : '#6b4a5e'; rr(ctx, x, y, 185, 84, 12); ctx.stroke();
+      text(ctx, value, x + 92, y + 32, 24, '#ffe9c9', 'center', true);
+      text(ctx, label, x + 92, y + 64, 13, '#9a8ab0', 'center', true);
+    });
+    if (game.relics.length) {
+      text(ctx, `Relics earned: ${game.relics.map((r) => RELICS[r].name).join('  ·  ')}`, 640, 448, 15, '#a8e0c8');
+    }
+    text(ctx, `Seed ${game.seed} · about ${mins} min`, 640, 478, 13, '#7a6a90');
+    const b = this.button(490, 510, 300, 56, 'restart');
     ctx.fillStyle = won ? '#8a5a1d' : '#4a2c3a'; rr(ctx, b.x, b.y, b.w, b.h, 12); ctx.fill();
     ctx.strokeStyle = '#ffd76a'; ctx.lineWidth = 2; rr(ctx, b.x, b.y, b.w, b.h, 12); ctx.stroke();
-    text(ctx, 'Descend again (R)', 640, 449, 18, '#fff2df', 'center', true);
+    text(ctx, 'Descend again (R)', 640, 539, 18, '#fff2df', 'center', true);
   }
 }
